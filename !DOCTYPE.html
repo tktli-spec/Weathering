@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>地理探員：岩石風化鑑證系統</title>
+    
+    <!-- 引入 React 和 ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- 引入 Babel 用於在瀏覽器中編譯 JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- 引入 Lucide 圖標 -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body { font-family: sans-serif; background-color: #0f172a; color: #f1f5f9; }
+        .animate-fade-in { animation: fadeIn 0.5s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        /* 隱藏原生圖標組件，使用 Lucide JS 渲染 */
+        i[data-lucide] { display: inline-block; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // 圖標組件 (簡化版，以適應單文件無模塊環境)
+        const Icon = ({ name, size = 24, className = "" }) => {
+            useEffect(() => {
+                lucide.createIcons();
+            });
+            return <i data-lucide={name} width={size} height={size} className={className}></i>;
+        };
+
+        const WeatheringSimulator = () => {
+          const [caseFile, setCaseFile] = useState('hk_coast');
+          const [years, setYears] = useState(0);
+          const [isRunning, setIsRunning] = useState(false);
+          const [rockState, setRockState] = useState(0);
+          const [logs, setLogs] = useState([]);
+
+          const environments = {
+            hk_granite: {
+              name: '檔案 C：長洲 (內陸山坡)',
+              rock: '花崗岩 (Granite)',
+              temp: '28°C (高溫)',
+              rain: '2400mm (高雨量)',
+              type: 'chemical_spheroidal',
+              suspect: '化學風化 (球狀風化 / 氧化及水解)',
+              mechanism: '香港高溫多雨。雨水滲入花崗岩的節理，使長石水解成黏土，鐵質氧化變紅。岩石邊緣和角位受到更多方向的化學侵蝕，逐漸變圓，最終形成球狀巨石。',
+            },
+            hk_tuff: {
+              name: '檔案 B：西貢萬宜水庫東壩',
+              rock: '凝灰岩 (Tuff 六角柱石)',
+              temp: '25°C (日照強烈)',
+              rain: '2200mm (迎風坡雨量豐富)',
+              type: 'physical_block',
+              suspect: '物理風化 (塊狀崩解 / 壓力釋放)',
+              mechanism: '凝灰岩具有天然的柱狀節理。隨著上覆岩層被侵蝕移走，底層岩石因壓力釋放而膨脹，令節理擴張。加上風吹雨打，岩石最終沿著垂直節理崩解成巨大碎塊。',
+            },
+            hk_coast: {
+              name: '檔案 A：蒲台島 (沿岸海濱)',
+              rock: '花崗岩 (沿岸裸露)',
+              temp: '30°C (無遮擋曝曬)',
+              rain: '海浪飛沫 (鹽分極高)',
+              type: 'physical_salt',
+              suspect: '物理風化 (鹽結晶作用)',
+              mechanism: '海浪飛沫將海水帶入岩石的微小裂縫中。在香港猛烈的陽光曝曬下，水分迅速蒸發，鹽分在裂縫中結晶。鹽晶生長膨脹，撐破岩層表面，常形成「蜂窩狀」的風化穴。',
+            },
+            hk_granular: {
+              name: '檔案 D：東平洲 (沿岸岩石)',
+              rock: '沉積岩 (含多種礦物顆粒)',
+              temp: '日照強烈 (溫差大)',
+              rain: '乾濕交替',
+              type: 'physical_granular',
+              suspect: '物理風化 (粒狀崩解)',
+              mechanism: '岩石由不同顏色的礦物顆粒組成。在猛烈陽光下，深色礦物吸熱較快，淺色礦物較慢；夜間散熱速度也不同。這種不均勻的熱脹冷縮速率，使得礦物顆粒之間的膠結力逐漸減弱，最終令岩石表面碎裂成沙粒狀的碎屑。',
+            },
+            hk_exfoliation: {
+              name: '檔案 E：屯門青山 (光禿山坡)',
+              rock: '花崗岩 (表面裸露)',
+              temp: '日溫差大 (無植被)',
+              rain: '降雨易流失 (風化層薄)',
+              type: 'physical_exfoliation',
+              suspect: '物理風化 (頁狀剝落 / 日照風化)',
+              mechanism: '青山部分山坡缺乏植被保護，岩石直接暴露於陽光下。日間岩石受熱膨脹，夜間迅速散熱收縮。由於岩石是熱的不良導體，表層與內層的漲縮幅度不一，長期產生平行於表面的裂隙，最終令外層像洋蔥皮般剝落。',
+            }
+          };
+
+          const currentEnv = environments[caseFile];
+
+          useEffect(() => {
+            let interval;
+            if (isRunning && years < 10000) {
+              interval = setInterval(() => {
+                setYears((prev) => prev + 100);
+                setRockState((prev) => Math.min(prev + 1, 100));
+                
+                const progress = Math.min(rockState + 1, 100);
+                if (progress === 10) addLog("【偵探觀察】大自然的力量開始在岩石表面留下痕跡...");
+                if (progress === 30) {
+                    if (currentEnv.type === 'chemical_spheroidal') addLog("【警告】雨水滲入節理，長石開始水解，鐵質發生氧化！");
+                    if (currentEnv.type === 'physical_block') addLog("【警告】上層岩層被移走，壓力釋放導致凝灰岩柱的節理擴張！");
+                    if (currentEnv.type === 'physical_salt') addLog("【警告】海水飛沫蒸發，鹽分在岩石裂縫中開始結晶！");
+                    if (currentEnv.type === 'physical_granular') addLog("【警告】強烈日曬下，岩石內不同顏色的礦物顆粒以不同速率膨脹和收縮！");
+                    if (currentEnv.type === 'physical_exfoliation') addLog("【警告】強烈日曬使岩石表層急速受熱膨脹，夜間又迅速冷卻收縮！");
+                }
+                if (progress === 60) {
+                    if (currentEnv.type === 'chemical_spheroidal') addLog("【化驗報告】發現大量黏土及鐵銹，岩石角位明顯變圓！");
+                    if (currentEnv.type === 'physical_block') addLog("【結構破壞】柱狀節理裂縫加深，部分六角柱石出現傾斜。");
+                    if (currentEnv.type === 'physical_salt') addLog("【結構破壞】鹽晶不斷膨脹撐裂表層，岩石表面出現蜂窩狀孔洞。");
+                    if (currentEnv.type === 'physical_granular') addLog("【結構破壞】礦物顆粒之間的連結力減弱，表面開始變得鬆散。");
+                    if (currentEnv.type === 'physical_exfoliation') addLog("【結構破壞】岩石內外層受熱不均，出現平行於表面的裂紋，準備剝落！");
+                }
+                if (progress === 100) {
+                    addLog("【案件偵破】獨特的香港岩石地貌已成形！");
+                    setIsRunning(false);
+                }
+              }, 50);
+            } else if (years >= 10000) {
+              setIsRunning(false);
+            }
+            return () => clearInterval(interval);
+          }, [isRunning, years, rockState, currentEnv.type]);
+
+          const addLog = (msg) => {
+            setLogs((prev) => [msg, ...prev].slice(0, 5));
+          };
+
+          const handleStart = () => {
+            if (years >= 10000) resetSimulation();
+            setIsRunning(true);
+            addLog(`開始調查：${currentEnv.name}...`);
+          };
+
+          const handlePause = () => setIsRunning(false);
+
+          const resetSimulation = () => {
+            setYears(0);
+            setRockState(0);
+            setIsRunning(false);
+            setLogs([]);
+          };
+
+          const handleCaseChange = (e) => {
+            setCaseFile(e.target.value);
+            resetSimulation();
+          };
+
+          const renderRock = () => {
+            let style = {
+              width: '200px',
+              height: '180px',
+              backgroundColor: '#7f8c8d',
+              transition: 'all 0.5s ease',
+              position: 'relative',
+              margin: '0 auto',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'white',
+              fontWeight: 'bold',
+              boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.3)'
+            };
+
+            if (currentEnv.type === 'chemical_spheroidal') {
+              style.borderRadius = `${rockState / 2}%`; 
+              const redVal = 127 + (rockState * 1.2); 
+              const greenVal = 140 - (rockState * 0.5);
+              const blueVal = 141 - (rockState * 0.5);
+              style.backgroundColor = `rgb(${redVal}, ${greenVal}, ${blueVal})`;
+              
+              return (
+                <div style={style}>
+                  <span className="bg-black bg-opacity-50 px-2 py-1 rounded text-sm z-10">{currentEnv.rock}</span>
+                  {rockState > 50 && (
+                    <div className="absolute inset-0 border-[8px] border-amber-900 border-opacity-30 rounded-full" style={{ transform: `scale(${1 + (rockState - 50) / 200})`, opacity: (100 - rockState) / 50 }}></div>
+                  )}
+                </div>
+              );
+            } else if (currentEnv.type === 'physical_block') {
+              style.backgroundColor = 'transparent';
+              style.boxShadow = 'none';
+              
+              return (
+                <div style={style} className="flex gap-1 items-end h-full">
+                  <div className="w-1/3 bg-slate-600 h-[160px] transition-all duration-700 rounded-sm" style={{ transform: rockState > 60 ? `rotate(-${(rockState-60)/2}deg) translateX(-${(rockState-60)/3}px)` : 'none', borderRight: `${Math.max(1, rockState/10)}px solid #334155` }}></div>
+                  <div className="w-1/3 bg-slate-500 h-[180px] transition-all duration-700 rounded-sm flex items-center justify-center relative" style={{ borderRight: `${Math.max(1, rockState/10)}px solid #334155`, borderLeft: `${Math.max(1, rockState/10)}px solid #334155` }}>
+                     <span className="bg-black bg-opacity-50 px-2 py-1 rounded text-xs text-white transform -rotate-90 absolute">六角柱石</span>
+                     {rockState > 80 && <div className="absolute top-1/3 left-0 right-0 h-2 bg-slate-800 opacity-80" style={{ transform: 'rotate(15deg)' }}></div>}
+                  </div>
+                  <div className="w-1/3 bg-slate-600 h-[150px] transition-all duration-700 rounded-sm" style={{ transform: rockState > 50 ? `rotate(${(rockState-50)/1.5}deg) translateX(${(rockState-50)/2}px)` : 'none', borderLeft: `${Math.max(1, rockState/10)}px solid #334155` }}></div>
+                </div>
+              );
+            } else if (currentEnv.type === 'physical_salt') {
+              style.borderRadius = '15px';
+              style.backgroundColor = '#9ca3af';
+              
+              return (
+                 <div style={style} className="overflow-hidden">
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <span className="z-10 bg-black bg-opacity-50 px-2 py-1 rounded text-sm text-white">{currentEnv.rock}</span>
+                    </div>
+                    <div className="absolute top-0 bottom-0 bg-slate-800 transition-all duration-300" style={{ left: '30%', width: `${Math.max(2, rockState / 4)}px` }}>
+                        {rockState > 20 && <div className="w-full h-full bg-white transition-opacity" style={{ opacity: rockState / 100 }}></div>}
+                    </div>
+                    {rockState > 40 && <div className="absolute w-4 h-4 bg-slate-800 rounded-full top-[20%] left-[60%] shadow-inner transition-all" style={{ transform: `scale(${rockState/40})`, opacity: rockState/100 }}></div>}
+                    {rockState > 55 && <div className="absolute w-5 h-5 bg-slate-800 rounded-full top-[50%] left-[70%] shadow-inner transition-all" style={{ transform: `scale(${rockState/55})`, opacity: rockState/100 }}></div>}
+                    {rockState > 70 && <div className="absolute w-3 h-3 bg-slate-800 rounded-full top-[70%] left-[20%] shadow-inner transition-all" style={{ transform: `scale(${rockState/70})`, opacity: rockState/100 }}></div>}
+                    {rockState > 85 && <div className="absolute w-6 h-6 bg-slate-800 rounded-full top-[10%] left-[10%] shadow-inner transition-all" style={{ transform: `scale(${rockState/85})`, opacity: rockState/100 }}></div>}
+                 </div>
+              );
+            } else if (currentEnv.type === 'physical_granular') {
+              style.borderRadius = '10px';
+              return (
+                <div style={style} className="relative">
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <span className="z-20 bg-black bg-opacity-50 px-2 py-1 rounded text-sm text-white">{currentEnv.rock}</span>
+                  </div>
+                  {Array.from({ length: 60 }).map((_, i) => {
+                    const isFalling = rockState > 20 + (i % 60);
+                    const dropY = isFalling ? 50 + (rockState - 20) * 2 : 0;
+                    const dropX = isFalling ? (i % 2 === 0 ? 1 : -1) * (rockState * 0.3) : 0;
+                    const opacity = isFalling ? Math.max(0, 1 - (rockState - 20) / 60) : 1;
+                    
+                    return (
+                      <div key={i} className="absolute w-[6px] h-[6px] rounded-sm transition-all duration-700" style={{ backgroundColor: i % 3 === 0 ? '#cbd5e1' : i % 3 === 1 ? '#475569' : '#0f172a', top: `${10 + (i * 7) % 80}%`, left: `${10 + (i * 13) % 80}%`, transform: `translate(${dropX}px, ${dropY}px) rotate(${isFalling ? rockState * 2 : 0}deg)`, opacity: opacity }}></div>
+                    )
+                  })}
+                </div>
+              );
+            } else if (currentEnv.type === 'physical_exfoliation') {
+              style.borderRadius = '15px';
+              return (
+                <div style={style}>
+                  {rockState > 40 && <div className="absolute inset-0 border-[3px] border-slate-500 rounded-2xl transition-all duration-1000 opacity-60" style={{ transform: `scale(${1 + (rockState - 40) / 200})` }}></div>}
+                  {rockState > 70 && <div className="absolute inset-0 border-[3px] border-slate-600 rounded-3xl transition-all duration-1000 opacity-40" style={{ transform: `scale(${1 + (rockState - 70) / 150})` }}></div>}
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <span className="z-10 bg-black bg-opacity-50 px-2 py-1 rounded text-sm text-white">{currentEnv.rock}</span>
+                  </div>
+                  {rockState > 20 && <div className="absolute top-2 left-4 right-4 h-[2px] bg-slate-800 opacity-50 rounded"></div>}
+                  {rockState > 50 && <div className="absolute bottom-2 left-4 right-4 h-[2px] bg-slate-800 opacity-50 rounded"></div>}
+                  {rockState > 80 && <div className="absolute left-2 top-4 bottom-4 w-[2px] bg-slate-800 opacity-50 rounded"></div>}
+                  {rockState > 80 && <div className="absolute right-2 top-4 bottom-4 w-[2px] bg-slate-800 opacity-50 rounded"></div>}
+                </div>
+              );
+            }
+            return (
+              <div style={style}>
+                 <span className="bg-black bg-opacity-50 px-2 py-1 rounded text-sm">{currentEnv.rock}</span>
+              </div>
+            );
+          };
+
+          return (
+            <div className="min-h-screen bg-slate-900 text-slate-100 p-6 font-sans">
+              <div className="max-w-5xl mx-auto space-y-6">
+                
+                <header className="bg-slate-800 border-l-4 border-amber-500 p-6 rounded-lg shadow-lg flex items-center justify-between">
+                  <div>
+                    <h1 className="text-3xl font-bold flex items-center text-amber-500">
+                      <Icon name="search" className="mr-3 text-amber-500" size={32} />
+                      地理探員：岩石風化鑑證系統 v2.0
+                    </h1>
+                    <p className="text-slate-400 mt-2">香港教育局高中地理科 - 塑造陸地景觀模擬器</p>
+                  </div>
+                  <div className="bg-slate-900 p-3 rounded text-center border border-slate-700">
+                    <div className="text-xs text-slate-400">系統時間</div>
+                    <div className="text-2xl font-mono text-emerald-400">{years} <span className="text-sm">年</span></div>
+                  </div>
+                </header>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  
+                  <div className="bg-slate-800 p-6 rounded-lg shadow-lg border border-slate-700 space-y-6">
+                    <h2 className="text-xl font-semibold border-b border-slate-700 pb-2 flex items-center">
+                      <Icon name="map" className="mr-2 text-blue-400" size={20} />
+                      選擇調查檔案
+                    </h2>
+                    
+                    <div className="space-y-4">
+                      <select 
+                        className="w-full bg-slate-900 border border-slate-600 rounded p-2 text-slate-200 focus:outline-none focus:border-amber-500"
+                        value={caseFile}
+                        onChange={handleCaseChange}
+                        disabled={isRunning}
+                      >
+                        <option value="hk_coast">📁 檔案 A：蒲台島</option>
+                        <option value="hk_tuff">📁 檔案 B：萬宜水庫東壩</option>
+                        <option value="hk_granite">📁 檔案 C：長洲</option>
+                        <option value="hk_granular">📁 檔案 D：東平洲</option>
+                        <option value="hk_exfoliation">📁 檔案 E：屯門青山</option>
+                      </select>
+
+                      <div className="bg-slate-900 p-4 rounded text-sm space-y-3 border border-slate-700">
+                        <div className="flex items-center">
+                          <Icon name="alert-triangle" className="mr-2 text-amber-400" size={16} />
+                          <span className="text-slate-400 w-16">岩石：</span>
+                          <span className="font-medium">{currentEnv.rock}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-4 flex gap-3">
+                      {isRunning ? (
+                        <button onClick={handlePause} className="flex-1 bg-amber-600 hover:bg-amber-700 text-white py-2 rounded flex items-center justify-center transition">
+                          暫停調查
+                        </button>
+                      ) : (
+                        <button 
+                          onClick={handleStart} 
+                          disabled={years >= 10000}
+                          className={`flex-1 flex items-center justify-center py-2 rounded transition ${years >= 10000 ? 'bg-slate-700 text-slate-500' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}`}
+                        >
+                          <Icon name="play" className="mr-1" size={18} /> {years > 0 ? '繼續推演' : '開始推演'}
+                        </button>
+                      )}
+                      <button onClick={resetSimulation} className="bg-slate-700 hover:bg-slate-600 text-white p-2 rounded transition flex items-center justify-center">
+                        <Icon name="rotate-ccw" size={18} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-800 p-6 rounded-lg shadow-lg border border-slate-700 flex flex-col items-center justify-center relative overflow-hidden min-h-[300px]">
+                     <h2 className="absolute top-4 left-4 text-slate-400 text-sm font-semibold tracking-wider">現場還原 (TIMELAPSE)</h2>
+                     
+                     <div className="absolute top-4 right-4 w-32 h-2 bg-slate-900 rounded-full overflow-hidden">
+                        <div className="h-full bg-amber-500 transition-all" style={{ width: `${rockState}%` }}></div>
+                     </div>
+
+                     <div className="mt-8">
+                       {renderRock()}
+                     </div>
+
+                     {rockState === 100 && (
+                       <div className="absolute inset-0 bg-black bg-opacity-70 flex items-center justify-center backdrop-blur-sm z-30">
+                         <div className="text-center transform rotate-12 border-4 border-red-500 text-red-500 px-6 py-2 rounded-lg text-2xl font-bold tracking-widest bg-black bg-opacity-50">
+                           CASE CLOSED<br/>
+                           <span className="text-sm font-normal">已完全風化</span>
+                         </div>
+                       </div>
+                     )}
+                  </div>
+
+                  <div className="bg-slate-800 rounded-lg shadow-lg border border-slate-700 flex flex-col">
+                    <h2 className="text-xl font-semibold p-4 border-b border-slate-700 bg-slate-800/50 flex items-center">
+                       <Icon name="search" className="mr-2 text-amber-400" size={20} />
+                       鑑證日誌與結論
+                    </h2>
+                    
+                    <div className="p-4 flex-1 overflow-y-auto bg-slate-900 text-sm font-mono space-y-2">
+                      {logs.map((log, i) => (
+                        <div key={i} className={`p-2 rounded border-l-2 ${i === 0 ? 'border-amber-500 text-slate-200 bg-slate-800' : 'border-slate-600 text-slate-500'}`}>
+                          {log}
+                        </div>
+                      ))}
+                      {logs.length === 0 && <div className="text-slate-600 italic text-center mt-10">等待啟動模擬器...</div>}
+                    </div>
+
+                    {rockState > 50 && (
+                      <div className="p-4 bg-slate-800 border-t border-slate-700 animate-fade-in">
+                        <h3 className="text-amber-500 font-bold text-sm mb-1">🔍 疑犯鎖定：</h3>
+                        <p className="text-white font-semibold mb-2">{currentEnv.suspect}</p>
+                        <h3 className="text-amber-500 font-bold text-sm mb-1">📝 犯案手法 (機制)：</h3>
+                        <p className="text-slate-300 text-sm leading-relaxed">{currentEnv.mechanism}</p>
+                      </div>
+                    )}
+                  </div>
+
+                </div>
+              </div>
+            </div>
+          );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<WeatheringSimulator />);
+    </script>
+</body>
+</html>
